@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using AutoMapper;
+using AutoMapper.QueryableExtensions;
 using Microsoft.EntityFrameworkCore;
 using TaskHub.Application.Common;
 using TaskHub.Application.Dtos.Projects;
@@ -39,11 +40,7 @@ public class ProjectService : IProjectService
 
     public async Task<IReadOnlyCollection<ProjectDto>> GetAccessibleProjectsAsync(Guid? projectGroupId = null, CancellationToken cancellationToken = default)
     {
-        IQueryable<Project> query = _dbContext.Projects
-            .AsNoTracking()
-            .Include(p => p.Owner)
-            .Include(p => p.ProjectGroup)
-            .Include(p => p.Tasks);
+        IQueryable<Project> query = _dbContext.Projects.AsNoTracking();
 
         if (projectGroupId.HasValue)
         {
@@ -55,18 +52,16 @@ public class ProjectService : IProjectService
             query = query.Where(ProjectAccess.VisibleTo(_currentUser.UserId));
         }
 
-        var projects = await query.OrderByDescending(p => p.CreatedAt).ToListAsync(cancellationToken);
-
-        return _mapper.Map<List<ProjectDto>>(projects);
+        return await query.OrderByDescending(p => p.CreatedAt)
+            .ProjectTo<ProjectDto>(_mapper.ConfigurationProvider)
+            .ToListAsync(cancellationToken);
     }
 
     public async Task<ProjectDto> GetByIdAsync(Guid projectId, CancellationToken cancellationToken = default)
     {
         await _accessGuard.EnsureCanViewAsync(projectId, cancellationToken);
 
-        var project = await LoadProjectAsync(projectId, cancellationToken);
-
-        return _mapper.Map<ProjectDto>(project);
+        return await LoadProjectAsync(projectId, cancellationToken);
     }
 
     public async Task<ProjectDto> CreateAsync(CreateProjectRequest request, CancellationToken cancellationToken = default)
@@ -101,9 +96,7 @@ public class ProjectService : IProjectService
         _dbContext.Projects.Add(project);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        var created = await LoadProjectAsync(project.Id, cancellationToken);
-
-        return _mapper.Map<ProjectDto>(created);
+        return await LoadProjectAsync(project.Id, cancellationToken);
     }
 
     public async Task<ProjectDto> UpdateAsync(Guid projectId, UpdateProjectRequest request, CancellationToken cancellationToken = default)
@@ -131,9 +124,7 @@ public class ProjectService : IProjectService
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        var updated = await LoadProjectAsync(projectId, cancellationToken);
-
-        return _mapper.Map<ProjectDto>(updated);
+        return await LoadProjectAsync(projectId, cancellationToken);
     }
 
     public async Task<ProjectDto> SetGroupAsync(Guid projectId, SetProjectGroupRequest request, CancellationToken cancellationToken = default)
@@ -153,9 +144,7 @@ public class ProjectService : IProjectService
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        var updated = await LoadProjectAsync(projectId, cancellationToken);
-
-        return _mapper.Map<ProjectDto>(updated);
+        return await LoadProjectAsync(projectId, cancellationToken);
     }
 
     public async Task DeleteAsync(Guid projectId, CancellationToken cancellationToken = default)
@@ -357,14 +346,12 @@ public class ProjectService : IProjectService
         }
     }
 
-    private async Task<Project> LoadProjectAsync(Guid projectId, CancellationToken cancellationToken)
+    private async Task<ProjectDto> LoadProjectAsync(Guid projectId, CancellationToken cancellationToken)
     {
-        return await _dbContext.Projects
-            .AsNoTracking()
-            .Include(p => p.Owner)
-            .Include(p => p.ProjectGroup)
-            .Include(p => p.Tasks)
-            .FirstOrDefaultAsync(p => p.Id == projectId, cancellationToken)
+        return await _dbContext.Projects.AsNoTracking()
+            .Where(p => p.Id == projectId)
+            .ProjectTo<ProjectDto>(_mapper.ConfigurationProvider)
+            .FirstOrDefaultAsync(cancellationToken)
             ?? throw new NotFoundException("Project not found.");
     }
 }
